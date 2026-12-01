@@ -131,6 +131,35 @@ local function needsRefill()
 end
 
 ---------------------------------------------------------------------------
+-- ORIENTATION (securite au redemarrage)
+---------------------------------------------------------------------------
+-- La turtle ne sait pas ou elle regarde apres un reboot. Le coffre est
+-- toujours a sa gauche : on tourne jusqu'a l'avoir devant, puis on tourne
+-- a droite -> face au rituel / hopper.
+local function isChest(ok, data)
+  return ok and type(data) == "table" and type(data.name) == "string"
+    and data.name:lower():find("chest", 1, true) ~= nil
+end
+
+local function align()
+  turned = true
+  for _ = 1, 4 do
+    if isChest(turtle.inspect()) then
+      turtle.turnRight()
+      turned = false
+      if isChest(turtle.inspect()) then
+        error("Orientation : coffre devant ET a gauche ?", 0)
+      end
+      log("Orientation OK")
+      return
+    end
+    turtle.turnLeft()
+  end
+  turned = false
+  error("Orientation : aucun coffre trouve autour de la turtle", 0)
+end
+
+---------------------------------------------------------------------------
 -- BOUCLES
 ---------------------------------------------------------------------------
 local function doJob(level)
@@ -157,6 +186,9 @@ local function listener()
 end
 
 local function worker()
+  align()
+  for i = #jobs, 1, -1 do jobs[i] = nil end -- signaux lus pendant l'alignement = faux
+  lastLevel = readLevel()
   refill()
   report()
   local nextPeek  = os.clock() + 5
@@ -186,4 +218,5 @@ end
 term.clear()
 term.setCursorPos(1, 1)
 print("Weather Shifter - " .. role .. " (#" .. os.getComputerID() .. ")")
-parallel.waitForAny(listener, worker)
+local ok, err = pcall(parallel.waitForAny, listener, worker)
+if not ok then printError(err) end

@@ -1,0 +1,7 @@
+-- Weather Shifter : turtle magicien (pose les tablettes)
+
+#include: weather_lib
+#startup: ws_magicien.lua
+
+weather/ws_turtle.lua::ws_turtle.lua
+weather/ws_magicien.lua::ws_magicien.lua

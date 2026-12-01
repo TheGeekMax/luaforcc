@@ -1,0 +1,6 @@
+-- Weather Shifter : panel pocket (admin si pass2 dans .ws_pass, sinon user)
+
+#include: weather_lib
+#startup: ws_panel.lua
+
+weather/ws_panel.lua::ws_panel.lua

@@ -1,0 +1,4 @@
+-- Weather Shifter : lib commune + setup des mots de passe
+
+weather/wslib.lua::wslib.lua
+weather/ws_setup.lua::ws_setup.lua

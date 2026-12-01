@@ -1,0 +1,7 @@
+-- Weather Shifter : turtle dropper (lache les augments)
+
+#include: weather_lib
+#startup: ws_dropper.lua
+
+weather/ws_turtle.lua::ws_turtle.lua
+weather/ws_dropper.lua::ws_dropper.lua

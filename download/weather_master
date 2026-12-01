@@ -1,0 +1,6 @@
+-- Weather Shifter : PC master
+
+#include: weather_lib
+#startup: ws_master.lua
+
+weather/ws_master.lua::ws_master.lua

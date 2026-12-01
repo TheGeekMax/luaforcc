@@ -9,6 +9,7 @@ local M = {}
 M.cfg = {
   ADMIN_NAME   = "WikiMax", -- joueur admin (Player Detector)
   PULSE        = 0.14,      -- duree d'un signal redstone + pause entre etapes (s)
+  AUGMENT_WAIT = 2,         -- attente apres DROP_AUGMENT avant activation (temps de chute dans hopper/chute) (s)
   TICK         = 0.2,       -- boucle de surveillance du master (s)
   BROADCAST    = 30,        -- SEND_ALL_DATA periodique (s)
   COOLDOWN     = 600,       -- cooldown global sans mot de passe (s)

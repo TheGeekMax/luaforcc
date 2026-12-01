@@ -99,7 +99,10 @@ end
 
 local function runAction(a)
   pulse(SIDE_MAGE, a.tablet)                      -- PLACE_TABLET
-  if a.augment then pulse(SIDE_DROP, a.augment) end -- DROP_AUGMENT
+  if a.augment then
+    pulse(SIDE_DROP, a.augment)                   -- DROP_AUGMENT
+    sleep(cfg.AUGMENT_WAIT)                       -- laisse l'item arriver dans le rituel
+  end
   rs.setOutput(SIDE_RITUAL, true)                 -- activation
   sleep(cfg.PULSE)
   rs.setOutput(SIDE_RITUAL, false)

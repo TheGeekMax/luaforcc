@@ -1,47 +1,194 @@
--- install.lua : verifie le materiel et enregistre le mot de passe
--- A lancer une fois apres "vcsu get requester_master" (PC)
--- ou "vcsu get requester_tablette" (tablette)
-local name = pocket and "tablette" or "master"
-local prog = "/" .. fs.combine(shell.dir(), name .. ".lua")
-local ok = true
+-- tablette.lua : pocket + ender modem
+local PROTO   = "requester"
+local REFRESH = 10 -- secondes entre deux lectures du stock
 
-local function check(label, good)
-  term.setTextColor(good and colors.lime or colors.red)
-  print((good and "[OK] " or "[!!] ") .. label)
-  term.setTextColor(colors.white)
-  ok = ok and good
+-- Mot de passe : demande au premier lancement, garde dans pass.txt
+if not fs.exists("pass.txt") then
+  write("Mot de passe : ")
+  local pass = read("*")
+  local f = fs.open("pass.txt", "w")
+  f.write(pass)
+  f.close()
 end
-
-local function has(side, method)
-  local p = peripheral.wrap(side)
-  return p ~= nil and p[method] ~= nil
-end
-
-print("Installation : " .. name)
-check(name .. ".lua", fs.exists(prog))
-check("modem sans fil", peripheral.find("modem", function(_, m) return m.isWireless() end) ~= nil)
-
-if not pocket then
-  for side, role in pairs({ left = "receiver", right = "sender" }) do
-    local found = has(side, "importItem")
-    check(side .. " : inventory manager (" .. role .. ")", found)
-    if found then
-      check(side .. " : memory card", peripheral.call(side, "getOwner") ~= nil)
-    end
-  end
-  check("back : stock ticker", has("back", "requestFiltered"))
-end
-
-if not ok then
-  print("Corrige les lignes rouges et relance.")
-  return
-end
-
-write("Mot de passe : ")
-local pass = read("*")
-local f = fs.open("pass.txt", "w")
-f.write(pass)
+local f = fs.open("pass.txt", "r")
+local PASS = f.readAll()
 f.close()
 
-print("Pret !")
-shell.run(prog)
+peripheral.find("modem", rednet.open)
+print("Recherche du master...")
+local master
+repeat master = rednet.lookup(PROTO, "master") until master
+
+local W, H = term.getSize()
+local ROWS = H - 7 -- lignes de la liste (a partir de y = 3)
+
+local tab = "STOCK"
+local items, view = {}, {}
+local search, scroll, qty, free = "", 0, 1, 0
+local sel -- item choisi
+local info = "Connexion..."
+local buttons = {}
+
+local function send(msg)
+  msg.pass = PASS
+  rednet.send(master, msg, PROTO)
+end
+
+local function ask()
+  send({ type = tab == "STOCK" and "GET_STOCK" or "GET_INVENTORY" })
+end
+
+local function filter()
+  view = {}
+  for _, it in ipairs(items) do
+    if (it.label .. " " .. it.name):lower():find(search:lower(), 1, true) then
+      view[#view + 1] = it
+    end
+  end
+  table.sort(view, function(a, b)
+    if a.count ~= b.count then return a.count > b.count end
+    return a.label < b.label
+  end)
+  scroll = math.max(0, math.min(scroll, #view - ROWS))
+end
+
+local function setItems(list)
+  items = list
+  local old = sel
+  sel = nil
+  for _, it in ipairs(items) do -- garde la selection
+    if old and it.name == old.name and it.nbt == old.nbt and it.slot == old.slot then sel = it end
+  end
+  filter()
+end
+
+local function setQty(n)
+  if sel then qty = math.max(1, math.min(n, sel.count)) end
+end
+
+local function switch(name)
+  tab, items, sel, search, scroll = name, {}, nil, "", 0
+  filter()
+  ask()
+end
+
+local function confirm()
+  if not sel then return end
+  send({ type = tab == "STOCK" and "REQUEST_ITEM" or "SEND_BACK",
+    name = sel.name, nbt = sel.nbt, slot = sel.slot, label = sel.label, count = qty })
+  info = "Envoye..."
+end
+
+---------------------------------------------------------------- affichage
+local function put(x, y, text, fg, bg, action)
+  term.setCursorPos(x, y)
+  term.setTextColor(fg)
+  term.setBackgroundColor(bg)
+  term.write(text)
+  if action then buttons[#buttons + 1] = { x = x, y = y, w = #text, run = action } end
+end
+
+local function line(y, text, fg, bg, action)
+  text = " " .. text
+  put(1, y, text:sub(1, W) .. (" "):rep(W - #text), fg, bg, action)
+end
+
+local function short(n)
+  if n >= 1e6 then return ("%.1fM"):format(n / 1e6) end
+  if n >= 1e4 then return ("%.1fk"):format(n / 1e3) end
+  return tostring(n)
+end
+
+local function draw()
+  local main = tab == "STOCK" and colors.orange or colors.lightBlue
+  buttons = {}
+
+  line(1, "", colors.white, colors.gray)
+  for i, name in ipairs({ "STOCK", "RANGER" }) do
+    local on = tab == name
+    put(i == 1 and 1 or 10, 1, "  " .. name .. "  ", on and colors.black or colors.white,
+      on and main or colors.gray, function() switch(name) end)
+  end
+  line(2, "> " .. search .. "_", main, colors.black)
+
+  for i = 1, ROWS do
+    local it = view[scroll + i]
+    if it then
+      local on = it == sel
+      local count = short(it.count)
+      local bg = on and main or colors.black
+      line(i + 2, it.label:sub(1, W - #count - 3), on and colors.black or colors.white, bg,
+        function()
+          sel = it
+          qty = tab == "STOCK" and 1 or it.count
+        end)
+      put(W - #count, i + 2, count, on and colors.black or main, bg)
+    else
+      line(i + 2, "", colors.white, colors.black)
+    end
+  end
+
+  line(H - 4, sel and sel.label or "Choisis un item", colors.white, colors.gray)
+  line(H - 3, "", colors.white, colors.gray)
+  if sel then
+    local max = tab == "STOCK" and free * sel.max or sel.count
+    put(2, H - 3, " - ", colors.white, colors.red, function() setQty(qty - 1) end)
+    put(5, H - 3, ("%5d "):format(qty), colors.white, colors.black)
+    put(11, H - 3, " + ", colors.white, colors.green, function() setQty(qty + 1) end)
+    put(15, H - 3, "+10", colors.white, colors.blue, function() setQty(qty + 10) end)
+    put(19, H - 3, "+64", colors.white, colors.blue, function() setQty(qty + 64) end)
+    put(23, H - 3, "MAX", colors.black, colors.yellow, function() setQty(max) end)
+  end
+  line(H - 2, "", colors.white, colors.gray)
+  line(H - 1, (" "):rep(7) .. (tab == "STOCK" and "COMMANDER" or " RANGER"),
+    colors.black, sel and main or colors.lightGray, confirm)
+  line(H, info, colors.yellow, colors.black)
+end
+
+---------------------------------------------------------------- boucle
+local function onMessage(msg)
+  if msg.type == "STOCK_DATA" or msg.type == "INVENTORY_DATA" then
+    if info == "Connexion..." then info = "" end
+    free = msg.free or free
+    if (msg.type == "STOCK_DATA") == (tab == "STOCK") then setItems(msg.items) end
+  elseif msg.type == "REQUEST_STATUS" then
+    info = msg.failed and "Rien de disponible"
+      or msg.left == 0 and "Livre !" or "En livraison : reste " .. msg.left
+  elseif msg.type == "SEND_BACK_RESULT" then
+    info = msg.moved > 0 and "Range : " .. msg.moved or "Rien range, coffre plein ?"
+  end
+end
+
+ask()
+local timer = os.startTimer(REFRESH)
+while true do
+  draw()
+  local e, a, b, c = os.pullEvent()
+  if e == "rednet_message" and a == master and c == PROTO then
+    if b.type == "DENIED" then
+      fs.delete("pass.txt")
+      term.setBackgroundColor(colors.black)
+      term.clear()
+      term.setCursorPos(1, 1)
+      error("Mauvais mot de passe, relance le programme", 0)
+    end
+    onMessage(b)
+  elseif e == "timer" and a == timer then
+    ask()
+    timer = os.startTimer(REFRESH)
+  elseif e == "char" then
+    search, scroll = search .. a, 0
+    filter()
+  elseif e == "key" and a == keys.backspace then
+    search = search:sub(1, -2)
+    filter()
+  elseif e == "key" and a == keys.enter then
+    confirm()
+  elseif e == "mouse_scroll" then
+    scroll = math.max(0, math.min(scroll + a * 3, #view - ROWS))
+  elseif e == "mouse_click" then
+    for _, btn in ipairs(buttons) do
+      if c == btn.y and b >= btn.x and b < btn.x + btn.w then btn.run() break end
+    end
+  end
+end

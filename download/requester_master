@@ -1,0 +1,6 @@
+-- Requester Create : PC fixe
+
+#startup: master.lua
+
+requester/master.lua::master.lua
+requester/install.lua::install.lua

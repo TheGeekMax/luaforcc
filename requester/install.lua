@@ -1,0 +1,117 @@
+-- master.lua : PC fixe
+local ADDRESS = "WikiMax"  -- adresse des colis
+local PROTO   = "requester"
+
+-- Mot de passe : demande au premier lancement, garde dans pass.txt
+if not fs.exists("pass.txt") then
+  write("Mot de passe : ")
+  local pass = read("*")
+  local f = fs.open("pass.txt", "w")
+  f.write(pass)
+  f.close()
+end
+local f = fs.open("pass.txt", "r")
+local PASS = f.readAll()
+f.close()
+
+local receiver = peripheral.wrap("left")   -- coffre -> joueur
+local sender   = peripheral.wrap("right")  -- joueur -> coffre
+local ticker   = peripheral.wrap("back")   -- Stock Ticker
+
+peripheral.find("modem", rednet.open)
+rednet.host(PROTO, "master")
+
+local left = {}   -- nom -> quantite encore attendue
+local queue = {}  -- messages recus
+local tablet      -- derniere tablette avec le bon mot de passe
+
+local function send(msg) rednet.send(tablet, msg, PROTO) end
+
+local function freeSlots()
+  local n, inv = 0, sender.list()
+  for slot = 1, 36 do
+    if not inv[slot] then n = n + 1 end
+  end
+  return n
+end
+
+local actions = {}
+
+function actions.GET_STOCK()
+  local items = {}
+  for _, it in pairs(ticker.stock(true)) do
+    items[#items + 1] = { name = it.name, nbt = it.nbt, count = it.count,
+      label = it.displayName or it.name, max = it.maxCount or 64 }
+  end
+  send({ type = "STOCK_DATA", items = items, free = freeSlots() })
+end
+
+-- Slots 10 a 36 : ni la hotbar, ni l'armure, ni la tablette
+function actions.GET_INVENTORY()
+  local items, inv = {}, sender.list()
+  for slot = 10, 36 do
+    local it = inv[slot]
+    if it and not it.name:find("pocket_computer") then
+      items[#items + 1] = { name = it.name, slot = slot, count = it.count,
+        label = it.displayName or it.name }
+    end
+  end
+  send({ type = "INVENTORY_DATA", items = items })
+end
+
+function actions.REQUEST_ITEM(msg)
+  local n = ticker.requestFiltered(ADDRESS,
+    { name = msg.name, nbt = msg.nbt, _requestCount = msg.count })
+  if n > 0 then left[msg.name] = (left[msg.name] or 0) + n end
+  print("Commande : " .. n .. "x " .. msg.name)
+  send({ type = "REQUEST_STATUS", label = msg.label, left = n, failed = n == 0 })
+end
+
+function actions.SEND_BACK(msg)
+  local n = sender.exportItem("@back",
+    { name = msg.name, fromSlot = msg.slot, count = msg.count }) or 0
+  print("Range : " .. n .. "x " .. msg.name)
+  send({ type = "SEND_BACK_RESULT", label = msg.label, moved = n })
+  actions.GET_INVENTORY()
+end
+
+-- Donne au joueur ce qui est arrive dans le coffre
+local function deliver()
+  for name, n in pairs(left) do
+    local moved = receiver.importItem("@back", { name = name, count = n }) or 0
+    if moved > 0 then
+      left[name] = n > moved and n - moved or nil
+      send({ type = "REQUEST_STATUS", label = name, left = left[name] or 0 })
+    end
+  end
+end
+
+local function step()
+  local msg = table.remove(queue, 1)
+  if msg and actions[msg.type] then actions[msg.type](msg) end
+  deliver()
+end
+
+local function work()
+  while true do
+    local ok, err = pcall(step)
+    if not ok then print("Erreur : " .. tostring(err)) end
+    sleep(ok and 0.2 or 2)
+  end
+end
+
+local function listen()
+  while true do
+    local id, msg = rednet.receive(PROTO)
+    if type(msg) == "table" and msg.pass == PASS then
+      tablet = id
+      queue[#queue + 1] = msg
+    else
+      print("Mauvais mot de passe : #" .. id)
+      rednet.send(id, { type = "DENIED" }, PROTO)
+    end
+  end
+end
+
+print("Master pret")
+parallel.waitForAny(listen, work)

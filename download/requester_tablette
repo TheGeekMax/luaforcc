@@ -1,0 +1,6 @@
+-- Requester Create : tablette
+
+#startup: tablette.lua
+
+requester/tablette.lua::tablette.lua
+requester/install.lua::install.lua

@@ -20,7 +20,7 @@ local master
 repeat master = rednet.lookup(PROTO, "master") until master
 
 local W, H = term.getSize()
-local ROWS = H - 7 -- lignes de la liste (a partir de y = 3)
+local ROWS = H - 8 -- lignes de la liste (a partir de y = 3)
 
 local tab = "STOCK"
 local items, view = {}, {}
@@ -28,6 +28,7 @@ local search, scroll, qty, free = "", 0, 1, 0
 local sel -- item choisi
 local info = "Connexion..."
 local buttons = {}
+local shift, ctrl = false, false -- touches maintenues
 
 local function send(msg)
   msg.pass = PASS
@@ -38,12 +39,28 @@ local function ask()
   send({ type = tab == "STOCK" and "GET_STOCK" or "GET_INVENTORY" })
 end
 
+-- Recherche facon JEI : mots separes par des espaces,
+-- @mod = filtre par mod, -mot = exclut
+local function match(it, word)
+  if word:sub(1, 1) == "@" then
+    return it.name:match("^[^:]*"):lower():find(word:sub(2), 1, true) ~= nil
+  end
+  return (it.label .. " " .. it.name):lower():find(word, 1, true) ~= nil
+end
+
 local function filter()
   view = {}
   for _, it in ipairs(items) do
-    if (it.label .. " " .. it.name):lower():find(search:lower(), 1, true) then
-      view[#view + 1] = it
+    local ok = true
+    for word in search:lower():gmatch("%S+") do
+      if word:sub(1, 1) == "-" and #word > 1 then
+        ok = not match(it, word:sub(2))
+      else
+        ok = match(it, word)
+      end
+      if not ok then break end
     end
+    if ok then view[#view + 1] = it end
   end
   table.sort(view, function(a, b)
     if a.count ~= b.count then return a.count > b.count end
@@ -64,6 +81,13 @@ end
 
 local function setQty(n)
   if sel then qty = math.max(1, math.min(n, sel.count)) end
+end
+
+-- +10 / +64 : depuis 1 on saute a 10 / 64, avec Shift on retire
+local function step(n)
+  if shift then setQty(qty - n)
+  elseif qty == 1 then setQty(n)
+  else setQty(qty + n) end
 end
 
 local function switch(name)
@@ -128,20 +152,22 @@ local function draw()
     end
   end
 
-  line(H - 4, sel and sel.label or "Choisis un item", colors.white, colors.gray)
-  line(H - 3, "", colors.white, colors.gray)
+  line(H - 5, sel and sel.label or "Choisis un item", colors.white, colors.gray)
+  line(H - 4, "", colors.white, colors.gray)
   if sel then
     local max = tab == "STOCK" and free * sel.max or sel.count
-    put(2, H - 3, " - ", colors.white, colors.red, function() setQty(qty - 1) end)
-    put(5, H - 3, ("%5d "):format(qty), colors.white, colors.black)
-    put(11, H - 3, " + ", colors.white, colors.green, function() setQty(qty + 1) end)
-    put(15, H - 3, "+10", colors.white, colors.blue, function() setQty(qty + 10) end)
-    put(19, H - 3, "+64", colors.white, colors.blue, function() setQty(qty + 64) end)
-    put(23, H - 3, "MAX", colors.black, colors.yellow, function() setQty(max) end)
+    local sign, col = shift and "-" or "+", shift and colors.red or colors.blue
+    put(2, H - 4, " - ", colors.white, colors.red, function() setQty(qty - 1) end)
+    put(5, H - 4, ("%5d "):format(qty), colors.white, colors.black)
+    put(11, H - 4, " + ", colors.white, colors.green, function() setQty(qty + 1) end)
+    put(15, H - 4, sign .. "10", colors.white, col, function() step(10) end)
+    put(19, H - 4, sign .. "64", colors.white, col, function() step(64) end)
+    put(23, H - 4, "MAX", colors.black, colors.yellow, function() setQty(max) end)
   end
-  line(H - 2, "", colors.white, colors.gray)
-  line(H - 1, (" "):rep(7) .. (tab == "STOCK" and "COMMANDER" or " RANGER"),
-    colors.black, sel and main or colors.lightGray, confirm)
+  local bg = sel and main or colors.lightGray
+  line(H - 3, "", colors.black, bg, confirm)
+  line(H - 2, (" "):rep(7) .. (tab == "STOCK" and "COMMANDER" or " RANGER"), colors.black, bg, confirm)
+  line(H - 1, "", colors.black, bg, confirm)
   line(H, info, colors.yellow, colors.black)
 end
 
@@ -179,8 +205,17 @@ while true do
   elseif e == "char" then
     search, scroll = search .. a, 0
     filter()
+  elseif e == "key" and (a == keys.leftShift or a == keys.rightShift) then
+    shift = true
+  elseif e == "key" and (a == keys.leftCtrl or a == keys.rightCtrl) then
+    ctrl = true
+  elseif e == "key_up" and (a == keys.leftShift or a == keys.rightShift) then
+    shift = false
+  elseif e == "key_up" and (a == keys.leftCtrl or a == keys.rightCtrl) then
+    ctrl = false
   elseif e == "key" and a == keys.backspace then
-    search = search:sub(1, -2)
+    -- Ctrl+Backspace efface le dernier mot
+    search = ctrl and search:gsub("%s*%S*%s*$", "") or search:sub(1, -2)
     filter()
   elseif e == "key" and a == keys.enter then
     confirm()

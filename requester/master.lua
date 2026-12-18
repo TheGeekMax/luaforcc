@@ -48,12 +48,18 @@ end
 
 -- Slots 10 a 36 : ni la hotbar, ni l'armure, ni la tablette
 function actions.GET_INVENTORY()
-  local items, inv = {}, sender.list()
+  local items, byName, inv = {}, {}, sender.list()
   for slot = 10, 36 do
     local it = inv[slot]
     if it and not it.name:find("pocket_computer") then
-      items[#items + 1] = { name = it.name, slot = slot, count = it.count,
-        label = it.displayName or it.name }
+      local g = byName[it.name] -- un seul total par item
+      if g then
+        g.count = g.count + it.count
+      else
+        g = { name = it.name, count = it.count, label = it.displayName or it.name }
+        byName[it.name] = g
+        items[#items + 1] = g
+      end
     end
   end
   send({ type = "INVENTORY_DATA", items = items })
@@ -68,8 +74,15 @@ function actions.REQUEST_ITEM(msg)
 end
 
 function actions.SEND_BACK(msg)
-  local n = sender.exportItem("@back",
-    { name = msg.name, fromSlot = msg.slot, count = msg.count }) or 0
+  local n, inv = 0, sender.list()
+  for slot = 10, 36 do -- vide les slots un par un, jamais la hotbar
+    local it = inv[slot]
+    if n >= msg.count then break end
+    if it and it.name == msg.name then
+      n = n + (sender.exportItem("@back", { name = msg.name, fromSlot = slot,
+        count = math.min(it.count, msg.count - n) }) or 0)
+    end
+  end
   print("Range : " .. n .. "x " .. msg.name)
   send({ type = "SEND_BACK_RESULT", label = msg.label, moved = n })
   actions.GET_INVENTORY()

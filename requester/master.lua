@@ -1,18 +1,17 @@
 -- master.lua : PC fixe
-local ADDRESS = "WikiMax"  -- adresse des colis
-local PROTO   = "requester"
 
--- Mot de passe : demande au premier lancement, garde dans pass.txt
-if not fs.exists("pass.txt") then
-  write("Mot de passe : ")
-  local pass = read("*")
-  local f = fs.open("pass.txt", "w")
-  f.write(pass)
+-- Reseau et mot de passe : ecrits par install
+local function readFile(file)
+  if not fs.exists(file) then error("Lance d'abord : install", 0) end
+  local f = fs.open(file, "r")
+  local text = f.readAll()
   f.close()
+  return text
 end
-local f = fs.open("pass.txt", "r")
-local PASS = f.readAll()
-f.close()
+local NET   = readFile("reseau.txt")
+local PASS  = readFile("pass.txt")
+local PROTO = "requester_" .. NET
+local ADDRESS = NET -- adresse des colis = nom du reseau
 
 local receiver = peripheral.wrap("left")   -- coffre -> joueur
 local sender   = peripheral.wrap("right")  -- joueur -> coffre

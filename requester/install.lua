@@ -1,9 +1,9 @@
--- install.lua : verifie le materiel et enregistre le mot de passe
+-- install.lua : verifie le materiel, enregistre le reseau et le mot de passe
 -- A lancer une fois apres "vcsu get requester_master" (PC)
 -- ou "vcsu get requester_tablette" (tablette)
 local name = pocket and "tablette" or "master"
 local prog = "/" .. fs.combine(shell.dir(), name .. ".lua")
-local ok = true
+local ok, f = true, nil
 
 local function check(label, good)
   term.setTextColor(good and colors.lime or colors.red)
@@ -37,9 +37,27 @@ if not ok then
   return
 end
 
+-- Un nom par joueur : protocole rednet et adresse des colis.
+-- Sur le PC, on propose le proprietaire de la Memory Card.
+local default
+if not pocket then
+  local okOwner, owner = pcall(peripheral.call, "left", "getOwner")
+  if okOwner and type(owner) == "string" and not owner:find("%-") then default = owner end
+end
+local net
+repeat
+  write("Nom du reseau" .. (default and " [" .. default .. "]" or "") .. " : ")
+  net = read():gsub("%s", "")
+  if net == "" then net = default or "" end
+until net ~= ""
+f = fs.open("reseau.txt", "w")
+f.write(net)
+f.close()
+print("Adresse des colis : " .. net)
+
 write("Mot de passe : ")
 local pass = read("*")
-local f = fs.open("pass.txt", "w")
+f = fs.open("pass.txt", "w")
 f.write(pass)
 f.close()
 

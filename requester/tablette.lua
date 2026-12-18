@@ -21,6 +21,12 @@ repeat master = rednet.lookup(PROTO, "master") until master
 local W, H = term.getSize()
 local ROWS = H - 8 -- lignes de la liste (a partir de y = 3)
 
+-- Onglets : nom, position, couleur, messages
+local TABS = {
+  STOCK  = { x = 1,  color = colors.orange,    ask = "GET_STOCK",     data = "STOCK_DATA",     act = "REQUEST_ITEM" },
+  RANGER = { x = 10, color = colors.lightBlue, ask = "GET_INVENTORY", data = "INVENTORY_DATA", act = "SEND_BACK" },
+  SAC    = { x = 20, color = colors.lime,      ask = "GET_BAG",       data = "BAG_DATA",       act = "SEND_BAG" },
+}
 local tab = "STOCK"
 local items, view = {}, {}
 local search, scroll, qty, free = "", 0, 1, 0
@@ -35,7 +41,7 @@ local function send(msg)
 end
 
 local function ask()
-  send({ type = tab == "STOCK" and "GET_STOCK" or "GET_INVENTORY" })
+  send({ type = TABS[tab].ask })
 end
 
 -- Recherche facon JEI : mots separes par des espaces,
@@ -97,7 +103,7 @@ end
 
 local function confirm()
   if not sel then return end
-  send({ type = tab == "STOCK" and "REQUEST_ITEM" or "SEND_BACK",
+  send({ type = TABS[tab].act,
     name = sel.name, nbt = sel.nbt, slot = sel.slot, label = sel.label, count = qty })
   info = "Envoye..."
 end
@@ -123,14 +129,14 @@ local function short(n)
 end
 
 local function draw()
-  local main = tab == "STOCK" and colors.orange or colors.lightBlue
+  local main = TABS[tab].color
   buttons = {}
 
   line(1, "", colors.white, colors.gray)
-  for i, name in ipairs({ "STOCK", "RANGER" }) do
+  for _, name in ipairs({ "STOCK", "RANGER", "SAC" }) do
     local on = tab == name
-    put(i == 1 and 1 or 10, 1, "  " .. name .. "  ", on and colors.black or colors.white,
-      on and main or colors.gray, function() switch(name) end)
+    put(TABS[name].x, 1, "  " .. name .. "  ", on and colors.black or colors.white,
+      on and TABS[name].color or colors.gray, function() switch(name) end)
   end
   line(2, "> " .. search .. "_", main, colors.black)
 
@@ -172,15 +178,18 @@ end
 
 ---------------------------------------------------------------- boucle
 local function onMessage(msg)
-  if msg.type == "STOCK_DATA" or msg.type == "INVENTORY_DATA" then
-    if info == "Connexion..." then info = "" end
+  if msg.type == "STOCK_DATA" or msg.type == "INVENTORY_DATA" or msg.type == "BAG_DATA" then
+    if info == "Connexion..." or info == "Pas de sac (slot Curios)" then info = "" end
     free = msg.free or free
-    if (msg.type == "STOCK_DATA") == (tab == "STOCK") then setItems(msg.items) end
+    if msg.type == TABS[tab].data then
+      setItems(msg.items)
+      if msg.missing then info = "Pas de sac (slot Curios)" end
+    end
   elseif msg.type == "REQUEST_STATUS" then
     info = msg.failed and "Rien de disponible"
       or msg.left == 0 and "Livre !" or "En livraison : reste " .. msg.left
   elseif msg.type == "SEND_BACK_RESULT" then
-    info = msg.moved > 0 and "Range : " .. msg.moved or "Rien range, coffre plein ?"
+    info = msg.moved > 0 and "Range : " .. msg.moved or msg.reason or "Rien range, coffre plein ?"
   end
 end
 

@@ -45,12 +45,12 @@ function actions.GET_STOCK()
   send({ type = "STOCK_DATA", items = items, free = freeSlots() })
 end
 
--- Slots 10 a 36 : ni la hotbar, ni l'armure, ni la tablette
-function actions.GET_INVENTORY()
-  local items, byName, inv = {}, {}, sender.list()
-  for slot = 10, 36 do
-    local it = inv[slot]
-    if it and not it.name:find("pocket_computer") then
+-- Regroupe par nom, sans la tablette. Avec first/last : seulement ces slots.
+local function group(inv, first, last)
+  local items, byName = {}, {}
+  for slot, it in pairs(inv) do
+    if (not first or slot >= first and slot <= last)
+       and not it.name:find("pocket_computer") then
       local g = byName[it.name] -- un seul total par item
       if g then
         g.count = g.count + it.count
@@ -61,7 +61,36 @@ function actions.GET_INVENTORY()
       end
     end
   end
-  send({ type = "INVENTORY_DATA", items = items })
+  return items
+end
+
+-- Slots 10 a 36 : ni la hotbar, ni l'armure
+function actions.GET_INVENTORY()
+  send({ type = "INVENTORY_DATA", items = group(sender.list(), 10, 36) })
+end
+
+-- Sac a dos : uniquement celui du slot Curios "back"
+local function bag()
+  local ok, b = pcall(sender.wrapCuriosStorageItem, "back", 1)
+  if ok and type(b) == "table" and b.isValid() and b.isItemStorage() then return b end
+end
+
+function actions.GET_BAG()
+  local b = bag()
+  send({ type = "BAG_DATA", missing = not b, items = b and group(b.list()) or {} })
+end
+
+function actions.SEND_BAG(msg)
+  local b, n = bag(), 0
+  while b and n < msg.count do -- plusieurs passes si plus d'un stack
+    local moved = b.exportItem("@back", { name = msg.name, count = msg.count - n }) or 0
+    if moved <= 0 then break end
+    n = n + moved
+  end
+  print("Sac -> stock : " .. n .. "x " .. msg.name)
+  send({ type = "SEND_BACK_RESULT", label = msg.label, moved = n,
+    reason = not b and "Pas de sac (slot Curios)" or nil })
+  actions.GET_BAG()
 end
 
 function actions.REQUEST_ITEM(msg)
